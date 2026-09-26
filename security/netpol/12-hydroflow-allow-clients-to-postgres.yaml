@@ -1,0 +1,22 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-clients-to-postgres
+  namespace: hydroflow
+spec:
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+  - Ingress
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: hydroflow-backend
+    - podSelector:
+        matchLabels:
+          app: hydroflow-postgres-backup
+    ports:
+    - protocol: TCP
+      port: 5432

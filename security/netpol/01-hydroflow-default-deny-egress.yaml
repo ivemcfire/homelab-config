@@ -1,0 +1,10 @@
+# APPLY LAST, and only after the backend outbound question is settled.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: hydroflow
+spec:
+  podSelector: {}
+  policyTypes:
+  - Egress
