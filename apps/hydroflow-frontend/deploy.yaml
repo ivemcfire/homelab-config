@@ -49,7 +49,7 @@ spec:
             # Angular SSR's SSRF host guard rejects serving by raw IP and
             # silently falls back to CSR — allow the MetalLB IP explicitly.
             - name: NG_ALLOWED_HOSTS
-              value: "192.168.100.214"
+              value: "hydroflow.lab"
             # The SSR server reverse-proxies /api + /ws here so the browser
             # only ever talks to this pod's origin.
             - name: BACKEND_URL
@@ -66,7 +66,7 @@ spec:
               # without an explicit allowed Host header.
               httpHeaders:
                 - name: Host
-                  value: 192.168.100.214
+                  value: hydroflow.lab
             initialDelaySeconds: 20
             periodSeconds: 30
             failureThreshold: 5
@@ -76,7 +76,7 @@ spec:
               port: 4000
               httpHeaders:
                 - name: Host
-                  value: 192.168.100.214
+                  value: hydroflow.lab
             initialDelaySeconds: 10
             periodSeconds: 10
             failureThreshold: 3

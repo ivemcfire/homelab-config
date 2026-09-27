@@ -6,10 +6,12 @@ metadata:
   labels:
     app: hydroflow-backend
     app.kubernetes.io/part-of: hydroflow
-  annotations:
-    metallb.universe.tf/loadBalancerIPs: 192.168.100.208
 spec:
-  type: LoadBalancer
+  # ClusterIP since 2026-09-27. The browser never talks to the backend directly:
+  # the Angular SSR server proxies /api and /ws to it in-cluster. The old
+  # LoadBalancer on .208 was released. Sensor ingestion is MQTT via
+  # mosquitto.infra, not HTTP, so nothing external needs a route here.
+  type: ClusterIP
   selector:
     app: hydroflow-backend
   ports:

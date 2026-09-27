@@ -103,3 +103,80 @@ Until that is settled the dashboard renders but may show no data.
 - Egress policies (20/21/22) written but NOT applied. Needs mosquitto.infra:1883 for
   the backend before default-deny-egress goes on.
 - `hydroflow.lab` needs a hosts entry or local DNS: `192.168.100.200 hydroflow.lab`
+
+---
+
+## 2026-09-27 — hydroflow CLOSED OUT
+
+Nine policies in force: default-deny both directions, plus six explicit allows.
+
+| File | Direction | Rule |
+|---|---|---|
+| 00 | ingress | default-deny, whole namespace |
+| 01 | egress | default-deny, whole namespace |
+| 10 | ingress | frontend:4000 from kube-system/traefik pods only |
+| 11 | ingress | backend:3000 from frontend pods only |
+| 12 | ingress | postgres:5432 from backend + backup pods only |
+| 20 | egress | DNS 53 UDP/TCP to kube-system, all pods |
+| 21 | egress | backend to postgres:5432, infra/mosquitto:1883, and 443 to the public internet with every RFC1918 range excluded |
+| 22 | egress | backup to postgres:5432 and 192.168.100.62:22 |
+| 23 | egress | frontend to backend:3000 |
+
+### The browser data path, finally answered
+
+The Angular SSR server **does** proxy. Backend routes, read out of `/app/dist/routes.js`
+in the running container: `/api/state`, `/api/telemetry`, `/api/activities`,
+`/api/ai/insight`, `/healthz`, `/readyz`, `/sensor`, `/ws`. Everything is same-origin,
+so one Ingress host serves the whole application. The earlier `/api/readings` probe
+returned 404 because that route does not exist — it proved nothing.
+
+`/api/ai/insight` calls `generativelanguage.googleapis.com`, which is why the backend
+needs public 443. Sensor ingestion is MQTT to `mosquitto.infra`, not HTTP, so nothing
+external ever needed a route to the backend.
+
+### Services released
+
+- `hydroflow-frontend` LoadBalancer .214 → ClusterIP
+- `hydroflow-backend` LoadBalancer .208 → ClusterIP
+- `postgres-nodeport` **deleted** — it exposed the database on every node at :32035,
+  had no manifest in this repo, and was referenced nowhere. Pure drift.
+
+Two MetalLB addresses returned to the pool. Probe Host headers and `NG_ALLOWED_HOSTS`
+moved from the retired IP to `hydroflow.lab`.
+
+### Second diagnostic trap — ephemeral pods outrun the policy controller
+
+A `kubectl run --rm` test pod lives about five seconds. kube-router may not have
+programmed its firewall chain before the command runs, so an **egress** test from a
+throwaway pod reports "allowed" no matter what the policy says. Four consecutive runs
+over 75 seconds all showed a false pass.
+
+Ingress tests are unaffected, because the governed pod is the long-lived destination.
+For egress, create a pod that sleeps, wait, then exec:
+
+    kubectl -n <ns> run egtest --image busybox:1.28 --restart Never --command -- sleep 900
+    kubectl -n <ns> wait --for=condition=ready pod/egtest --timeout 60s
+    # wait ~45s more, then:
+    kubectl -n <ns> exec egtest -- sh -c "nc -z -w 3 <target> <port>; echo \$?"
+
+Verified from a long-lived unlabeled pod: LAN blocked, postgres blocked, internet
+blocked, DNS allowed. Exactly the intent.
+
+### Final state, verified
+
+| Check | Result |
+|---|---|
+| `/healthz` via ingress | 200, db true, mqtt connected |
+| `/api/state` via ingress | 200 |
+| `/ws` upgrade via ingress | 101 |
+| .214, .208, :32035 | all dead |
+| unlabeled pod → postgres / LAN / internet | blocked |
+| DNS from any pod | allowed |
+| backup CronJob | completes, ships to .62 |
+
+### Known, not fixed
+
+`tank_A` has not reported since 2026-03-12 and is the only device in `/api/state`.
+The application is healthy; the sensor is not. That belongs to the hardware backlog,
+not to P1. A staleness alert on `/api/state` would have caught it in March and is
+scheduled for the monitoring phase.
