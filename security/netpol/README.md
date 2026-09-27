@@ -53,3 +53,53 @@ no policy currently applies to that pod.
 - Frontend enforces `NG_ALLOWED_HOSTS=192.168.100.214`; requests carrying any other
   Host header are refused by the application, not the network. Always test through
   the LB IP, never the pod IP, or you get a misleading failure.
+
+---
+
+## 2026-09-27 — moved to ingress-mediated north-south
+
+`externalTrafficPolicy: Local` was REJECTED as the fix. MetalLB's L2Advertisement
+pins every LB IP to k3master over wan0 (`nodeSelectors: kubernetes.io/hostname:
+k3master`), and the hydroflow pods run on k3frigate — Local would have dropped all
+external traffic. The comment already in `apps/hydroflow-frontend/svc.yaml` said so.
+
+Instead: hydroflow now goes through Traefik (`apps/hydroflow-frontend/ingress.yaml`,
+host `hydroflow.lab`, ingressClass traefik, LB .200). Traffic arrives from a *pod*,
+so policies are selector-based and the masquerade problem disappears entirely.
+
+Policies now in force:
+
+| File | Rule |
+|---|---|
+| 00 | default-deny ingress, whole namespace |
+| 10 | frontend:4000 from kube-system/traefik pods only |
+| 11 | backend:3000 from frontend pods only |
+| 12 | postgres:5432 from backend + backup pods only |
+
+Verified: ingress 200; LB .214 direct now blocked (intended — the LAN path is no
+longer trusted); unlabeled pod to postgres blocked; default-ns to frontend blocked;
+default-ns to backend blocked; backup CronJob completes.
+
+### Open: the browser's data path
+
+The Angular bundle contains no hardcoded backend host, so it uses same-origin or
+runtime-constructed URLs. The frontend Express does NOT proxy `/api` (404), and the
+backend 404s on every guessed path, so the real API prefix is unknown. The backend
+also serves a WebSocket at `/ws`.
+
+Needs one browser check (devtools Network tab) to see what host, port and path the
+XHR and WS calls actually use. Then add the matching path rule to the Ingress so
+everything is same-origin through .200, e.g.
+
+    - path: /api
+      backend: {service: {name: hydroflow-backend, port: {number: 3000}}}
+
+Until that is settled the dashboard renders but may show no data.
+
+### Still to do
+
+- MetalLB SPOF: all LB IPs announced only from k3master over wan0, the NIC that has
+  wedged twice. Scheduled as its own session.
+- Egress policies (20/21/22) written but NOT applied. Needs mosquitto.infra:1883 for
+  the backend before default-deny-egress goes on.
+- `hydroflow.lab` needs a hosts entry or local DNS: `192.168.100.200 hydroflow.lab`

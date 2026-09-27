@@ -1,18 +1,19 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-lan-to-frontend
+  name: allow-frontend-to-backend
   namespace: hydroflow
 spec:
   podSelector:
     matchLabels:
-      app: hydroflow-frontend
+      app: hydroflow-backend
   policyTypes:
   - Ingress
   ingress:
   - from:
-    - ipBlock:
-        cidr: 192.168.100.0/24
+    - podSelector:
+        matchLabels:
+          app: hydroflow-frontend
     ports:
     - protocol: TCP
-      port: 4000
+      port: 3000
