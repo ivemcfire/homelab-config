@@ -176,6 +176,6 @@ blocked, DNS allowed. Exactly the intent.
 
 ### Note on data
 
- is the only device in  and its last reading is 2026-03-12. That is not
+`tank_A` is the only device in `/api/state` and its last reading is 2026-03-12. That is not
 a fault: the sensor hardware is not deployed yet. The row is leftover bench data. Nothing to
 chase here, and no staleness alert until a sensor is actually in the field.
