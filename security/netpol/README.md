@@ -174,9 +174,8 @@ blocked, DNS allowed. Exactly the intent.
 | DNS from any pod | allowed |
 | backup CronJob | completes, ships to .62 |
 
-### Known, not fixed
+### Note on data
 
-`tank_A` has not reported since 2026-03-12 and is the only device in `/api/state`.
-The application is healthy; the sensor is not. That belongs to the hardware backlog,
-not to P1. A staleness alert on `/api/state` would have caught it in March and is
-scheduled for the monitoring phase.
+ is the only device in  and its last reading is 2026-03-12. That is not
+a fault: the sensor hardware is not deployed yet. The row is leftover bench data. Nothing to
+chase here, and no staleness alert until a sensor is actually in the field.
