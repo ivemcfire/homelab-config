@@ -1,0 +1,236 @@
+# frigate namespace — NVR, its private MQTT broker, the Cloudflare tunnel, the
+# metrics exporter and the nightly backup. Default-deny both directions.
+#
+# Frigate KEEPS LoadBalancer .209: RTSP (8554) and WebRTC (8555) are not HTTP, and
+# the LAN/Tailscale link http://192.168.100.209:5000 is the path that plays clips.
+# LB traffic is masqueraded (externalTrafficPolicy: Cluster) and arrives from the
+# forwarding node`s flannel.1 /32 — see security/netpol/infra/netpol.yaml.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: frigate
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: frigate
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frigate-ingress
+  namespace: frigate
+spec:
+  podSelector:
+    matchLabels:
+      app: frigate
+  policyTypes: [Ingress]
+  ingress:
+  # API/UI consumers inside the cluster, by identity
+  - from:
+    - podSelector:
+        matchLabels:
+          app: cloudflared
+    - podSelector:
+        matchLabels:
+          app: frigate-exporter
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: chickenflow
+      podSelector:
+        matchLabels:
+          app: chickenflow
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: gpu-inference
+      podSelector:
+        matchLabels:
+          app: mqtt-inference-worker
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: home-assistant
+      podSelector:
+        matchLabels:
+          app: home-assistant
+    ports:
+    - {protocol: TCP, port: 5000}
+    - {protocol: TCP, port: 8554}
+  # LoadBalancer .209 after masquerade (LAN, Tailscale subnet route, node-local)
+  - from:
+    - ipBlock: {cidr: 10.42.0.0/32}   # k3master — MetalLB announcer, all LAN clients
+    - ipBlock: {cidr: 10.42.1.0/32}   # k3frigate
+    - ipBlock: {cidr: 10.42.1.1/32}   # k3frigate -> local pod
+    - ipBlock: {cidr: 10.42.3.0/32}   # one6t
+    - ipBlock: {cidr: 10.42.4.0/32}   # one62
+    - ipBlock: {cidr: 10.42.6.0/32}   # one61
+    ports:
+    - {protocol: TCP, port: 5000}
+    - {protocol: TCP, port: 8554}
+    - {protocol: TCP, port: 8555}
+    - {protocol: UDP, port: 8555}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frigate-egress
+  namespace: frigate
+spec:
+  podSelector:
+    matchLabels:
+      app: frigate
+  policyTypes: [Egress]
+  egress:
+  # cameras live in 192.168.100.11-.22; /27 covers .0-.31 and nothing else on the LAN
+  # that matters (servers are .52/.56/.62, LB pool is .200+)
+  - to:
+    - ipBlock: {cidr: 192.168.100.0/27}
+    ports:
+    - {protocol: TCP, port: 554}    # RTSP
+    - {protocol: UDP, port: 554}
+    - {protocol: TCP, port: 8899}   # ONVIF (PTZ / autotrack)
+    - {protocol: TCP, port: 8000}   # Reolink ONVIF
+  - to:
+    - podSelector:
+        matchLabels:
+          app: mosquitto
+    ports:
+    - {protocol: TCP, port: 1883}
+  # config-sync sidecar writes config.yml back to a ConfigMap through the API server.
+  # 10.43.0.1:443 is DNATed to a server node on 6443 before policy is evaluated.
+  - to:
+    - ipBlock: {cidr: 192.168.100.52/32}
+    - ipBlock: {cidr: 192.168.100.56/32}
+    ports:
+    - {protocol: TCP, port: 6443}
+  # model downloads / version check — public only
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    ports:
+    - {protocol: TCP, port: 443}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mosquitto-ingress
+  namespace: frigate
+spec:
+  podSelector:
+    matchLabels:
+      app: mosquitto
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: frigate
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: home-assistant
+      podSelector:
+        matchLabels:
+          app: home-assistant
+    ports:
+    - {protocol: TCP, port: 1883}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cloudflared-egress
+  namespace: frigate
+spec:
+  podSelector:
+    matchLabels:
+      app: cloudflared
+  policyTypes: [Egress]
+  egress:
+  # the three tunnel routes in cloudflared-config
+  - to:
+    - podSelector:
+        matchLabels:
+          app: frigate
+    ports:
+    - {protocol: TCP, port: 5000}
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: grafana
+    ports:
+    - {protocol: TCP, port: 3000}
+  - to:
+    - ipBlock: {cidr: 192.168.100.62/32}   # uptime-kuma on the jumphost
+    ports:
+    - {protocol: TCP, port: 3001}
+  # Cloudflare edge: 7844 (QUIC or HTTP/2 tunnel), 443 (API / fallback)
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    ports:
+    - {protocol: UDP, port: 7844}
+    - {protocol: TCP, port: 7844}
+    - {protocol: TCP, port: 443}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: exporter
+  namespace: frigate
+spec:
+  podSelector:
+    matchLabels:
+      app: frigate-exporter
+  policyTypes: [Ingress, Egress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
+    ports:
+    - {protocol: TCP, port: 9100}
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: frigate
+    ports:
+    - {protocol: TCP, port: 5000}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backup-egress
+  namespace: frigate
+spec:
+  podSelector:
+    matchLabels:
+      app: frigate-backup
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - ipBlock: {cidr: 192.168.100.52/32}   # rsync over ssh to k3master
+    ports:
+    - {protocol: TCP, port: 22}
