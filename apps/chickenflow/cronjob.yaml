@@ -14,6 +14,10 @@ spec:
       activeDeadlineSeconds: 1800
       backoffLimit: 2
       template:
+        metadata:
+          labels:
+            # stable label: NetworkPolicies select the backup pod by it
+            app: chickenflow-postgres-backup
         spec:
           restartPolicy: OnFailure
           nodeSelector:

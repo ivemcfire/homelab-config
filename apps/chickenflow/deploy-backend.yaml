@@ -42,11 +42,10 @@ spec:
             # broker is visible directly on the workload.
             - name: MQTT_URL
               value: mqtt://mosquitto.infra.svc.cluster.local:1883
-            # Angular SSR's SSRF host guard rejects serving by raw IP and
-            # silently falls back to client-side rendering; the UI is reached
-            # via the MetalLB IP, so allow it explicitly.
+            # Angular SSR's SSRF host guard only serves the hosts named here.
+            # The UI is reached through Traefik as chickenflow.lab (ingress.yaml).
             - name: NG_ALLOWED_HOSTS
-              value: "192.168.100.211"
+              value: "chickenflow.lab"
           envFrom:
             - configMapRef:
                 name: chickenflow-config

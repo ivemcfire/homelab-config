@@ -1,0 +1,158 @@
+# chickenflow — default-deny both directions, explicit allows only.
+# Same shape as hydroflow: north-south arrives through Traefik (a pod), so every
+# ingress rule is selector-based and the externalTrafficPolicy masquerade problem
+# never comes up.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: chickenflow
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: chickenflow
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns
+  namespace: chickenflow
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+---
+# UI + API + websocket, one port, from the ingress controller only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-traefik-to-backend
+  namespace: chickenflow
+spec:
+  podSelector:
+    matchLabels:
+      app: chickenflow
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: traefik
+    ports:
+    - {protocol: TCP, port: 4000}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-clients-to-postgres
+  namespace: chickenflow
+spec:
+  podSelector:
+    matchLabels:
+      app: chickenflow-postgres
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: chickenflow
+    - podSelector:
+        matchLabels:
+          app: chickenflow-postgres-backup
+    ports:
+    - {protocol: TCP, port: 5432}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: backend-egress
+  namespace: chickenflow
+spec:
+  podSelector:
+    matchLabels:
+      app: chickenflow
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: chickenflow-postgres
+    ports:
+    - {protocol: TCP, port: 5432}
+  # MQTT broker — door-state and counting events
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: infra
+      podSelector:
+        matchLabels:
+          app: mosquitto
+    ports:
+    - {protocol: TCP, port: 1883}
+  # Frigate API for coop-camera snapshots (FRIGATE_URL, by Service name)
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: frigate
+      podSelector:
+        matchLabels:
+          app: frigate
+    ports:
+    - {protocol: TCP, port: 5000}
+  # Gemini API — public internet only, every private range excluded
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    ports:
+    - {protocol: TCP, port: 443}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-backup-egress
+  namespace: chickenflow
+spec:
+  podSelector:
+    matchLabels:
+      app: chickenflow-postgres-backup
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - podSelector:
+        matchLabels:
+          app: chickenflow-postgres
+    ports:
+    - {protocol: TCP, port: 5432}
+  # scp to the jumphost
+  - to:
+    - ipBlock:
+        cidr: 192.168.100.62/32
+    ports:
+    - {protocol: TCP, port: 22}
+  # `apk add openssh-client` at start-up pulls from the Alpine CDN. Debt: bake
+  # ssh into the image and delete this rule.
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    ports:
+    - {protocol: TCP, port: 443}

@@ -7,7 +7,7 @@ data:
   CAPTURES_DIR: /data/captures
   COOP_TZ: Europe/Sofia
   FRIGATE_COOP_CAM: cam01
-  FRIGATE_URL: http://192.168.100.209:5000
+  FRIGATE_URL: "http://frigate.frigate.svc.cluster.local:5000"
   PORT: "4000"
   # MQTT_URL is set as an explicit env on the backend Deployment (not here) —
   # see deploy-backend.yaml. Kept out of the ConfigMap so the broker

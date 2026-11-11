@@ -20,10 +20,10 @@ kind: Service
 metadata:
   name: chickenflow-svc
   namespace: chickenflow
-  annotations:
-    metallb.universe.tf/loadBalancerIPs: 192.168.100.211
 spec:
-  type: LoadBalancer
+  # ClusterIP since 2026-11-11: reached through Traefik (ingress.yaml) as
+  # chickenflow.lab. MetalLB .211 released.
+  type: ClusterIP
   selector:
     app: chickenflow
   ports:
