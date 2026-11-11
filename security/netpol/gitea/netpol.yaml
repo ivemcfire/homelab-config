@@ -1,0 +1,62 @@
+# gitea — git + container registry. Keeps LoadBalancer .206: every node`s containerd
+# pulls images from http://192.168.100.206 and git-over-ssh is not HTTP, so Traefik
+# cannot front it. Same masquerade reasoning as security/netpol/infra/netpol.yaml:
+# LB traffic arrives from the forwarding node`s flannel.1 address (10.42.<node>.0),
+# or from cni0 (10.42.1.1) when the client is k3frigate itself, where the pod runs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: gitea
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-lb-clients
+  namespace: gitea
+spec:
+  podSelector:
+    matchLabels:
+      app: gitea
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - ipBlock: {cidr: 10.42.0.0/32}   # k3master (MetalLB announcer: LAN + its own containerd)
+    - ipBlock: {cidr: 10.42.1.0/32}   # k3frigate
+    - ipBlock: {cidr: 10.42.1.1/32}   # k3frigate containerd -> local pod
+    - ipBlock: {cidr: 10.42.3.0/32}   # one6t
+    - ipBlock: {cidr: 10.42.4.0/32}   # one62
+    - ipBlock: {cidr: 10.42.6.0/32}   # one61
+    ports:
+    - {protocol: TCP, port: 3000}
+    - {protocol: TCP, port: 22}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gitea-egress
+  namespace: gitea
+spec:
+  podSelector:
+    matchLabels:
+      app: gitea
+  policyTypes: [Egress]
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+    ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+  # mirror sync to GitHub (https or ssh) — public only, private ranges excluded
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    ports:
+    - {protocol: TCP, port: 443}
+    - {protocol: TCP, port: 22}

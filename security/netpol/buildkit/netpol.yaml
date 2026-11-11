@@ -1,0 +1,14 @@
+# buildkit — ingress only. Nothing dials a builder: buildx reaches it through the
+# API server (exec), not the pod network. Egress is deliberately left open: a build
+# pulls base images and packages from arbitrary registries and mirrors on 80/443, so
+# an egress allow-list here would be either wide enough to mean nothing or a daily
+# source of broken builds. The real control for a privileged builder is admission
+# policy and who may create pods in this namespace, not a firewall.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: buildkit
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]

@@ -1,0 +1,69 @@
+# infra/mosquitto — the shared MQTT broker.
+#
+# Unlike the web apps this one KEEPS its LoadBalancer (.207): ESP32 sensors and the
+# phone-node inference worker speak raw MQTT/TCP, which an HTTP ingress cannot carry.
+# The Service is externalTrafficPolicy: Cluster, so anything entering through the LB
+# is masqueraded and arrives from the forwarding node`s flannel.1 address
+# (10.42.<node>.0), never from the real client. Those five /32s are therefore
+# "came in through the front door", and they are NOT a pod range: pod IPs start at .2.
+#
+# Known limit, written down rather than hidden: a pod that dials .207 instead of the
+# Service name is masqueraded the same way and gets in. Network policy cannot tell
+# those apart; broker authentication can (allow_anonymous is still true — open item).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  namespace: infra
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-mqtt-clients
+  namespace: infra
+spec:
+  podSelector:
+    matchLabels:
+      app: mosquitto
+  policyTypes: [Ingress]
+  ingress:
+  # in-cluster clients, by identity
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: hydroflow
+      podSelector:
+        matchLabels:
+          app: hydroflow-backend
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: chickenflow
+      podSelector:
+        matchLabels:
+          app: chickenflow
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: gpu-inference
+      podSelector:
+        matchLabels:
+          app: mqtt-inference-worker
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: home-assistant
+      podSelector:
+        matchLabels:
+          app: home-assistant
+    ports:
+    - {protocol: TCP, port: 1883}
+  # LoadBalancer .207 traffic after masquerade: one flannel.1 address per node
+  - from:
+    - ipBlock: {cidr: 10.42.0.0/32}   # k3master (MetalLB announcer: all LAN clients)
+    - ipBlock: {cidr: 10.42.1.0/32}   # k3frigate
+    - ipBlock: {cidr: 10.42.3.0/32}   # one6t
+    - ipBlock: {cidr: 10.42.4.0/32}   # one62 (inference worker dials .207)
+    - ipBlock: {cidr: 10.42.6.0/32}   # one61
+    ports:
+    - {protocol: TCP, port: 1883}
