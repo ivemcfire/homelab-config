@@ -74,8 +74,9 @@ spec:
   # LoadBalancer .209 after masquerade (LAN, Tailscale subnet route, node-local)
   - from:
     - ipBlock: {cidr: 10.42.0.0/32}   # k3master — MetalLB announcer, all LAN clients
+    - ipBlock: {cidr: 10.42.0.1/32}   # k3master cni0 — node-local traffic as the pod sees it
     - ipBlock: {cidr: 10.42.1.0/32}   # k3frigate
-    - ipBlock: {cidr: 10.42.1.1/32}   # k3frigate -> local pod
+    - ipBlock: {cidr: 10.42.1.1/32}   # k3frigate cni0 — node-local traffic as the pod sees it
     - ipBlock: {cidr: 10.42.3.0/32}   # one6t
     - ipBlock: {cidr: 10.42.4.0/32}   # one62
     - ipBlock: {cidr: 10.42.6.0/32}   # one61

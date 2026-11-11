@@ -23,3 +23,13 @@ spec:
     ports:
     - protocol: TCP
       port: 22
+  # `apk add openssh-client` at start-up pulls from the Alpine CDN. Until 2026-11-11
+  # this rule was missing and the job passed only because the pod ran apk before
+  # kube-router had programmed its chain — a race, not a permission.
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+    ports:
+    - protocol: TCP
+      port: 443

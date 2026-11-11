@@ -1,0 +1,89 @@
+# monitoring — INGRESS default-deny only.
+#
+# Egress stays open on purpose: Prometheus scrapes every node (9100, 10250), the API
+# server, CoreDNS, exporters in other namespaces and the jumphost; Alertmanager sends
+# mail; Grafana fetches plugins. An egress allow-list here is long, changes with every
+# new scrape target, and fails silently as a gap in the graphs. The stack is also
+# Helm-managed, so pod labels are the chart`s to change. Ingress is where the risk is:
+# Prometheus and Alertmanager have unauthenticated admin APIs.
+#
+# node-exporter pods are hostNetwork: NetworkPolicy does not apply to them at all.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: monitoring
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Grafana -> Prometheus/Loki, Prometheus -> Alertmanager/kube-state-metrics, Loki -> caches
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-same-namespace
+  namespace: monitoring
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - podSelector: {}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: grafana-ingress
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana
+  policyTypes: [Ingress]
+  ingress:
+  # monitor.ayurforlife.eu through the Cloudflare tunnel
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: frigate
+      podSelector:
+        matchLabels:
+          app: cloudflared
+    ports:
+    - {protocol: TCP, port: 3000}
+  # LoadBalancer .201 after masquerade (see security/netpol/infra/netpol.yaml)
+  - from:
+    # These pods run ON k3master, the node that announces the LB address. Policy is
+    # evaluated in FORWARD, masquerade happens later in POSTROUTING, so here the
+    # policy sees the REAL client address. (For a pod on another node the packet has
+    # already left k3master masqueraded, and the far node sees 10.42.0.0 instead.)
+    - ipBlock: {cidr: 192.168.100.0/24}   # LAN clients, jumphost Grafana
+    - ipBlock: {cidr: 100.64.0.0/10}      # Tailscale clients routed through this node
+    - ipBlock: {cidr: 10.42.0.0/32}       # k3master flannel.1 — if the pod moves to another node
+    - ipBlock: {cidr: 10.42.1.0/32}       # k3frigate flannel.1
+    ports:
+    - {protocol: TCP, port: 3000}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: prometheus-lan-ingress
+  namespace: monitoring
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: prometheus
+  policyTypes: [Ingress]
+  ingress:
+  # LoadBalancer .202 — the standalone Grafana on the jumphost reads from here
+  - from:
+    # These pods run ON k3master, the node that announces the LB address. Policy is
+    # evaluated in FORWARD, masquerade happens later in POSTROUTING, so here the
+    # policy sees the REAL client address. (For a pod on another node the packet has
+    # already left k3master masqueraded, and the far node sees 10.42.0.0 instead.)
+    - ipBlock: {cidr: 192.168.100.0/24}   # LAN clients, jumphost Grafana
+    - ipBlock: {cidr: 100.64.0.0/10}      # Tailscale clients routed through this node
+    - ipBlock: {cidr: 10.42.0.0/32}       # k3master flannel.1 — if the pod moves to another node
+    - ipBlock: {cidr: 10.42.1.0/32}       # k3frigate flannel.1
+    ports:
+    - {protocol: TCP, port: 9090}
