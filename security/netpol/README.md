@@ -179,3 +179,55 @@ blocked, DNS allowed. Exactly the intent.
 `tank_A` is the only device in `/api/state` and its last reading is 2026-03-12. That is not
 a fault: the sensor hardware is not deployed yet. The row is leftover bench data. Nothing to
 chase here, and no staleness alert until a sensor is actually in the field.
+
+---
+
+## 2026-11-11 — every application namespace now has policies
+
+| Namespace | Policies | Shape | North-south |
+|---|---|---|---|
+| hydroflow | 9 | default-deny both ways | Traefik `hydroflow.lab` |
+| chickenflow | 7 | default-deny both ways | Traefik `chickenflow.lab`, LB .211 released |
+| frigate | 8 | default-deny both ways | LB .209 kept (RTSP/WebRTC, LAN replay) + Cloudflare tunnel |
+| infra (mosquitto) | 2 | default-deny both ways, no egress at all | LB .207 kept (raw MQTT) |
+| gitea | 3 | default-deny both ways | LB .206 kept (registry + git ssh) |
+| monitoring | 4 | ingress default-deny, egress open (reason in the file) | LB .201/.202 kept |
+| buildkit | 1 | ingress default-deny, egress open (reason in the file) | none |
+| home-assistant | 3 | default-deny both ways, born with them | Traefik `ha.lab` (manifests in the v2 repo) |
+
+Not covered, deliberately: `gpu-inference` and `smarter-device-manager` (phone nodes —
+enforcement there is unverified and in-pod DNS is already broken), `kube-system`,
+`metallb-system`, `reloader`, `default` (empty apart from a finished kube-bench job).
+
+### Which source address a policy sees for LoadBalancer traffic
+
+All LB addresses are announced by k3master, and every Service is
+`externalTrafficPolicy: Cluster`. kube-router evaluates policy in FORWARD; the
+masquerade happens afterwards in POSTROUTING. So it depends on where the pod is:
+
+| Pod runs on | Policy sees | Why |
+|---|---|---|
+| another node (frigate, gitea, mosquitto on k3frigate) | `10.42.0.0` — k3master`s flannel.1 | the packet left k3master already masqueraded; the far node enforces |
+| k3master itself (grafana, prometheus) | the real client, e.g. `192.168.100.x` or a Tailscale `100.x` | k3master enforces before it masquerades |
+| client is a pod on node N dialing the LB address | `10.42.N.0` | masqueraded on the client`s node |
+
+Getting this wrong cost ~10 minutes of LAN access to Grafana and Prometheus: the rule
+was written for the first row and the pods are in the second. Caught by testing from
+the laptop, not from k3master — a test from the node itself always passes, because
+kube-router allows node-local traffic to its own pods.
+
+### Limits that policy cannot fix
+
+- A pod that dials an LB address instead of the Service name is masqueraded and looks
+  like LAN traffic. Namespaces with default-deny egress cannot do this; others can.
+- Both mosquitto brokers still run `allow_anonymous true`. Policy narrows who can
+  connect; it does not authenticate them.
+- hostNetwork pods (node-exporter, metallb speaker, device plugins) are outside
+  NetworkPolicy entirely.
+- Established connections survive a new policy. Every check here opened a NEW
+  connection after the policy was programmed; a healthy dashboard proves nothing.
+
+### Pre-existing, not caused by this work
+
+cam19_yicam, cam21 and cam22 were at 0 fps before the first Frigate policy was applied
+(their RTSP port timed out in the before-test as well).
