@@ -4,14 +4,14 @@ metadata:
   name: chickenflow-postgres-backup
   namespace: chickenflow
 spec:
-  schedule: "0 4 * * *"
+  schedule: "10 0 * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
       ttlSecondsAfterFinished: 86400
-      activeDeadlineSeconds: 1800
+      activeDeadlineSeconds: 600
       backoffLimit: 2
       template:
         metadata:

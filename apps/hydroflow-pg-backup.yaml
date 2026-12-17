@@ -4,7 +4,7 @@ metadata:
   name: hydroflow-postgres-backup
   namespace: hydroflow
 spec:
-  schedule: "30 3 * * *"
+  schedule: "0 0 * * *"
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 3
   concurrencyPolicy: Forbid
@@ -12,7 +12,7 @@ spec:
     spec:
       ttlSecondsAfterFinished: 86400
       backoffLimit: 2
-      activeDeadlineSeconds: 1800
+      activeDeadlineSeconds: 600
       template:
         spec:
           restartPolicy: OnFailure
