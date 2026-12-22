@@ -6,7 +6,8 @@ metadata:
   labels:
     app: mqtt-inference-worker
 spec:
-  replicas: 1
+  # Off since 2026-12-22: the coop camera is observation only. Set to 1 to restore.
+  replicas: 0
   selector:
     matchLabels:
       app: mqtt-inference-worker
