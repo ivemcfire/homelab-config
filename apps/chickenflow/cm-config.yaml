@@ -6,7 +6,7 @@ metadata:
 data:
   CAPTURES_DIR: /data/captures
   COOP_TZ: Europe/Sofia
-  FRIGATE_COOP_CAM: cam01
+  FRIGATE_COOP_CAM: cam11
   FRIGATE_URL: "http://frigate.frigate.svc.cluster.local:5000"
   PORT: "4000"
   # MQTT_URL is set as an explicit env on the backend Deployment (not here) —
