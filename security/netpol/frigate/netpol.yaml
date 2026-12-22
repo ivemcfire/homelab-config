@@ -148,6 +148,12 @@ spec:
       podSelector:
         matchLabels:
           app: home-assistant
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: gpu-inference
+      podSelector:
+        matchLabels:
+          app: mqtt-inference-worker
     ports:
     - {protocol: TCP, port: 1883}
 ---
