@@ -54,7 +54,7 @@ spec:
 
       containers:
         - name: frigate
-          image: ghcr.io/blakeblackshear/frigate:0.17.1-tensorrt
+          image: ghcr.io/blakeblackshear/frigate:0.18.4-tensorrt
           ports:
             - name: web
               containerPort: 5000    # Frigate Web UI
